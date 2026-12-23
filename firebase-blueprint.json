@@ -1,0 +1,428 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "User Account",
+      "description": "Authenticated garage user profile and RBAC role mapping.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 200 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "photoURL": { "type": "string", "maxLength": 1000 },
+        "role": { "type": "string", "enum": ["super_admin", "admin", "manager", "cashier", "mechanic", "inventory_staff"] },
+        "active": { "type": "boolean" },
+        "phone": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "lastLoginAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "active"]
+    },
+    "StaffInvite": {
+      "title": "Staff Invite",
+      "description": "Admin-assigned role pre-authorization keyed by normalized email hash or slug.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 200 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["admin", "manager", "cashier", "mechanic", "inventory_staff"] },
+        "active": { "type": "boolean" },
+        "assignedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["email", "role", "active"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Motorcycle spare parts, engine oils, tires, batteries, helmets, and accessories (excluding restricted purchase cost).",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "maxLength": 64 },
+        "name": { "type": "string", "maxLength": 160 },
+        "photo": { "type": "string", "maxLength": 250000 },
+        "category": { "type": "string", "maxLength": 80 },
+        "brand": { "type": "string", "maxLength": 80 },
+        "model": { "type": "string", "maxLength": 80 },
+        "variant": { "type": "string", "maxLength": 80 },
+        "unit": { "type": "string", "maxLength": 32 },
+        "sku": { "type": "string", "maxLength": 80 },
+        "barcode": { "type": "string", "maxLength": 80 },
+        "qrCode": { "type": "string", "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 1500 },
+        "supplierId": { "type": "string", "maxLength": 128 },
+        "supplierName": { "type": "string", "maxLength": 160 },
+        "sellingPrice": { "type": "number" },
+        "wholesalePrice": { "type": "number" },
+        "currentStock": { "type": "number" },
+        "minStockLimit": { "type": "number" },
+        "maxStockLimit": { "type": "number" },
+        "rackNumber": { "type": "string", "maxLength": 64 },
+        "entryDate": { "type": "string", "maxLength": 32 },
+        "expiryDate": { "type": "string", "maxLength": 32 },
+        "warranty": { "type": "string", "maxLength": 160 },
+        "status": { "type": "string", "enum": ["active", "inactive"] }
+      },
+      "required": ["code", "name", "category", "sellingPrice", "currentStock", "minStockLimit", "status"]
+    },
+    "ProductCost": {
+      "title": "Product Cost",
+      "description": "Restricted purchase price record readable only by Admin/Manager/Inventory roles.",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string", "maxLength": 128 },
+        "purchasePrice": { "type": "number" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["productId", "purchasePrice"]
+    },
+    "StockMovement": {
+      "title": "Stock Movement",
+      "description": "Immutable stock change ledger entry for every purchase, sale, service, loss, damage, return, or manual adjustment.",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string", "maxLength": 128 },
+        "productName": { "type": "string", "maxLength": 160 },
+        "type": { "type": "string", "enum": ["purchase", "sale", "service", "damaged", "lost", "correction", "return", "manual", "refund"] },
+        "quantityChange": { "type": "number" },
+        "previousStock": { "type": "number" },
+        "newStock": { "type": "number" },
+        "reason": { "type": "string", "maxLength": 300 },
+        "referenceId": { "type": "string", "maxLength": 128 },
+        "unitCost": { "type": "number" },
+        "lossAmount": { "type": "number" },
+        "date": { "type": "string", "maxLength": 40 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 120 }
+      },
+      "required": ["productId", "productName", "type", "quantityChange", "previousStock", "newStock", "reason", "date"]
+    },
+    "Supplier": {
+      "title": "Supplier",
+      "description": "Parts and oil supplier record with running due balance.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "address": { "type": "string", "maxLength": 300 },
+        "totalPurchase": { "type": "number" },
+        "totalPaid": { "type": "number" },
+        "totalDue": { "type": "number" }
+      },
+      "required": ["name", "phone", "totalPurchase", "totalPaid", "totalDue"]
+    },
+    "SupplierPayment": {
+      "title": "Supplier Payment",
+      "description": "Payment made to a supplier against purchase due.",
+      "type": "object",
+      "properties": {
+        "supplierId": { "type": "string", "maxLength": 128 },
+        "supplierName": { "type": "string", "maxLength": 160 },
+        "previousDue": { "type": "number" },
+        "amount": { "type": "number" },
+        "remainingDue": { "type": "number" },
+        "paymentMethod": { "type": "string", "maxLength": 40 },
+        "date": { "type": "string", "maxLength": 40 },
+        "note": { "type": "string", "maxLength": 300 }
+      },
+      "required": ["supplierId", "amount", "paymentMethod", "date"]
+    },
+    "Purchase": {
+      "title": "Purchase Invoice",
+      "description": "Multi-item supplier purchase invoice increasing stock.",
+      "type": "object",
+      "properties": {
+        "invoiceNumber": { "type": "string", "maxLength": 64 },
+        "supplierId": { "type": "string", "maxLength": 128 },
+        "supplierName": { "type": "string", "maxLength": 160 },
+        "supplierPhone": { "type": "string", "maxLength": 40 },
+        "supplierAddress": { "type": "string", "maxLength": 300 },
+        "items": { "type": "array" },
+        "subtotal": { "type": "number" },
+        "discount": { "type": "number" },
+        "transportCost": { "type": "number" },
+        "otherExpenses": { "type": "number" },
+        "grandTotal": { "type": "number" },
+        "paidAmount": { "type": "number" },
+        "dueAmount": { "type": "number" },
+        "paymentMethod": { "type": "string", "maxLength": 40 },
+        "date": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["invoiceNumber", "supplierId", "supplierName", "grandTotal", "paidAmount", "dueAmount", "date"]
+    },
+    "Customer": {
+      "title": "Customer",
+      "description": "Garage customer profile with running purchase/paid/due ledger and loyalty points.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "maxLength": 64 },
+        "name": { "type": "string", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "whatsapp": { "type": "string", "maxLength": 40 },
+        "address": { "type": "string", "maxLength": 300 },
+        "type": { "type": "string", "enum": ["retail", "wholesale", "vip"] },
+        "totalPurchase": { "type": "number" },
+        "totalPaid": { "type": "number" },
+        "totalDue": { "type": "number" },
+        "totalDiscount": { "type": "number" },
+        "loyaltyPoints": { "type": "number" }
+      },
+      "required": ["code", "name", "phone", "type", "totalPurchase", "totalPaid", "totalDue"]
+    },
+    "CustomerPayment": {
+      "title": "Customer Payment",
+      "description": "Partial or full payment/due settlement receipt and audit history.",
+      "type": "object",
+      "properties": {
+        "receiptNumber": { "type": "string", "maxLength": 64 },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "customerName": { "type": "string", "maxLength": 160 },
+        "customerPhone": { "type": "string", "maxLength": 40 },
+        "previousDue": { "type": "number" },
+        "paymentAmount": { "type": "number" },
+        "remainingDue": { "type": "number" },
+        "paymentMethod": { "type": "string", "maxLength": 40 },
+        "transactionId": { "type": "string", "maxLength": 80 },
+        "date": { "type": "string", "maxLength": 40 },
+        "note": { "type": "string", "maxLength": 300 },
+        "entryType": { "type": "string", "enum": ["payment", "adjustment"] }
+      },
+      "required": ["receiptNumber", "customerId", "paymentAmount", "paymentMethod", "date"]
+    },
+    "Sale": {
+      "title": "Sale Invoice",
+      "description": "Multi-item POS sale invoice supporting fixed/% discounts, service charges, dues, and refunds.",
+      "type": "object",
+      "properties": {
+        "invoiceNumber": { "type": "string", "maxLength": 64 },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "customerName": { "type": "string", "maxLength": 160 },
+        "customerPhone": { "type": "string", "maxLength": 40 },
+        "customerWhatsapp": { "type": "string", "maxLength": 40 },
+        "customerAddress": { "type": "string", "maxLength": 300 },
+        "saleType": { "type": "string", "enum": ["retail", "wholesale"] },
+        "items": { "type": "array" },
+        "subtotal": { "type": "number" },
+        "discountType": { "type": "string", "enum": ["none", "fixed", "percent"] },
+        "discountValue": { "type": "number" },
+        "discountAmount": { "type": "number" },
+        "serviceCharge": { "type": "number" },
+        "additionalCharge": { "type": "number" },
+        "grandTotal": { "type": "number" },
+        "paidAmount": { "type": "number" },
+        "dueAmount": { "type": "number" },
+        "refundedAmount": { "type": "number" },
+        "status": { "type": "string", "enum": ["completed", "partial_refund", "refunded"] },
+        "paymentMethod": { "type": "string", "maxLength": 40 },
+        "date": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["invoiceNumber", "customerName", "subtotal", "grandTotal", "paidAmount", "dueAmount", "paymentMethod", "date"]
+    },
+    "SaleProfitSnapshot": {
+      "title": "Sale Profit Snapshot",
+      "description": "Admin-only immutable historical cost price snapshot locked at sale time.",
+      "type": "object",
+      "properties": {
+        "saleId": { "type": "string", "maxLength": 128 },
+        "invoiceNumber": { "type": "string", "maxLength": 64 },
+        "totalCogs": { "type": "number" },
+        "netProductRevenue": { "type": "number" },
+        "grossProfit": { "type": "number" },
+        "serviceIncome": { "type": "number" },
+        "refundedCogs": { "type": "number" },
+        "itemCosts": { "type": "array" },
+        "date": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["saleId", "totalCogs", "netProductRevenue", "grossProfit", "date"]
+    },
+    "ServiceJob": {
+      "title": "Motorcycle Service Job Card",
+      "description": "Motorcycle servicing job card with used parts auto-deducted from stock.",
+      "type": "object",
+      "properties": {
+        "jobCardNumber": { "type": "string", "maxLength": 64 },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "customerName": { "type": "string", "maxLength": 160 },
+        "customerPhone": { "type": "string", "maxLength": 40 },
+        "customerWhatsapp": { "type": "string", "maxLength": 40 },
+        "bikeBrand": { "type": "string", "maxLength": 80 },
+        "bikeModel": { "type": "string", "maxLength": 80 },
+        "regNumber": { "type": "string", "maxLength": 64 },
+        "engineNumber": { "type": "string", "maxLength": 80 },
+        "chassisNumber": { "type": "string", "maxLength": 80 },
+        "mechanicName": { "type": "string", "maxLength": 120 },
+        "serviceType": { "type": "string", "maxLength": 120 },
+        "usedParts": { "type": "array" },
+        "partsCost": { "type": "number" },
+        "partsCogs": { "type": "number" },
+        "serviceCharge": { "type": "number" },
+        "laborCharge": { "type": "number" },
+        "discount": { "type": "number" },
+        "totalBill": { "type": "number" },
+        "paidAmount": { "type": "number" },
+        "dueAmount": { "type": "number" },
+        "paymentMethod": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["Pending", "In Progress", "Completed", "Delivered"] },
+        "date": { "type": "string", "maxLength": 40 },
+        "notes": { "type": "string", "maxLength": 1000 }
+      },
+      "required": ["jobCardNumber", "customerName", "bikeBrand", "bikeModel", "status", "totalBill", "date"]
+    },
+    "Expense": {
+      "title": "Expense",
+      "description": "Garage operating expense entry with optional compressed receipt image.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 160 },
+        "category": { "type": "string", "maxLength": 80 },
+        "amount": { "type": "number" },
+        "date": { "type": "string", "maxLength": 40 },
+        "paymentMethod": { "type": "string", "maxLength": 40 },
+        "description": { "type": "string", "maxLength": 600 },
+        "receiptPhoto": { "type": "string", "maxLength": 250000 }
+      },
+      "required": ["name", "category", "amount", "date", "paymentMethod"]
+    },
+    "Employee": {
+      "title": "Employee",
+      "description": "Garage staff profile including salary configuration, advance, paid, due, attendance, and leave records.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "maxLength": 64 },
+        "name": { "type": "string", "maxLength": 120 },
+        "photo": { "type": "string", "maxLength": 250000 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "email": { "type": "string", "maxLength": 200 },
+        "address": { "type": "string", "maxLength": 300 },
+        "designation": { "type": "string", "maxLength": 80 },
+        "joiningDate": { "type": "string", "maxLength": 32 },
+        "salaryType": { "type": "string", "enum": ["daily", "monthly"] },
+        "dailySalary": { "type": "number" },
+        "monthlySalary": { "type": "number" },
+        "advanceSalary": { "type": "number" },
+        "paidSalary": { "type": "number" },
+        "salaryDue": { "type": "number" },
+        "status": { "type": "string", "enum": ["active", "inactive"] }
+      },
+      "required": ["code", "name", "phone", "designation", "salaryType", "status"]
+    },
+    "SalaryPayment": {
+      "title": "Salary Payment",
+      "description": "Employee salary or advance payout record generating a salary receipt.",
+      "type": "object",
+      "properties": {
+        "receiptNumber": { "type": "string", "maxLength": 64 },
+        "employeeId": { "type": "string", "maxLength": 128 },
+        "employeeName": { "type": "string", "maxLength": 120 },
+        "type": { "type": "string", "enum": ["salary", "advance"] },
+        "amount": { "type": "number" },
+        "monthLabel": { "type": "string", "maxLength": 40 },
+        "paymentMethod": { "type": "string", "maxLength": 40 },
+        "date": { "type": "string", "maxLength": 40 },
+        "note": { "type": "string", "maxLength": 300 }
+      },
+      "required": ["receiptNumber", "employeeId", "employeeName", "type", "amount", "date"]
+    },
+    "AttendanceRecord": {
+      "title": "Attendance & Leave Record",
+      "description": "Daily employee attendance or leave log.",
+      "type": "object",
+      "properties": {
+        "employeeId": { "type": "string", "maxLength": 128 },
+        "employeeName": { "type": "string", "maxLength": 120 },
+        "date": { "type": "string", "maxLength": 32 },
+        "status": { "type": "string", "enum": ["present", "absent", "half_day", "leave"] },
+        "note": { "type": "string", "maxLength": 200 }
+      },
+      "required": ["employeeId", "date", "status"]
+    },
+    "Note": {
+      "title": "Digital Note",
+      "description": "Unlimited digital notebook entry.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 10000 },
+        "date": { "type": "string", "maxLength": 40 },
+        "category": { "type": "string", "maxLength": 80 },
+        "priority": { "type": "string", "enum": ["low", "medium", "high"] },
+        "reminderDate": { "type": "string", "maxLength": 40 },
+        "attachment": { "type": "string", "maxLength": 250000 },
+        "pinned": { "type": "boolean" }
+      },
+      "required": ["title", "date", "priority", "pinned"]
+    },
+    "NotificationState": {
+      "title": "Notification Read State",
+      "description": "Persisted read/unread status and system notifications.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 200 },
+        "message": { "type": "string", "maxLength": 600 },
+        "type": { "type": "string", "maxLength": 64 },
+        "read": { "type": "boolean" },
+        "date": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["title", "read", "date"]
+    },
+    "AuditLog": {
+      "title": "Audit Log",
+      "description": "Immutable security and data modification audit log.",
+      "type": "object",
+      "properties": {
+        "action": { "type": "string", "maxLength": 100 },
+        "entity": { "type": "string", "maxLength": 80 },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "details": { "type": "string", "maxLength": 1000 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "userName": { "type": "string", "maxLength": 120 },
+        "userRole": { "type": "string", "maxLength": 40 },
+        "timestamp": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["action", "entity", "details", "userId", "timestamp"]
+    },
+    "GarageSettings": {
+      "title": "Garage Settings",
+      "description": "Garage profile, logo, receipt configuration, WhatsApp templates, alert limits, and preferences.",
+      "type": "object",
+      "properties": {
+        "garageName": { "type": "string", "maxLength": 160 },
+        "garageLogo": { "type": "string", "maxLength": 250000 },
+        "address": { "type": "string", "maxLength": 300 },
+        "phone": { "type": "string", "maxLength": 64 },
+        "whatsapp": { "type": "string", "maxLength": 64 },
+        "email": { "type": "string", "maxLength": 160 },
+        "invoiceFooter": { "type": "string", "maxLength": 400 },
+        "defaultPaperSize": { "type": "string", "enum": ["58mm", "80mm", "a4"] },
+        "language": { "type": "string", "enum": ["bn", "en"] },
+        "theme": { "type": "string", "enum": ["light", "dark"] },
+        "autoLogoutMinutes": { "type": "number" },
+        "lowStockAlertEnabled": { "type": "boolean" },
+        "expiryAlertDays": { "type": "number" },
+        "lastBackupAt": { "type": "string", "maxLength": 64 },
+        "whatsappTemplates": { "type": "object" }
+      },
+      "required": ["garageName"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": { "$ref": "#/entities/UserAccount" }, "description": "User profiles and RBAC role assignments" },
+    "/staffInvites/{inviteId}": { "schema": { "$ref": "#/entities/StaffInvite" }, "description": "Email-based staff role assignments" },
+    "/products/{productId}": { "schema": { "$ref": "#/entities/Product" }, "description": "Motorcycle parts and accessories catalog" },
+    "/productCosts/{productId}": { "schema": { "$ref": "#/entities/ProductCost" }, "description": "Restricted purchase prices (Admin/Manager only)" },
+    "/stockMovements/{movementId}": { "schema": { "$ref": "#/entities/StockMovement" }, "description": "Stock adjustment and movement history" },
+    "/suppliers/{supplierId}": { "schema": { "$ref": "#/entities/Supplier" }, "description": "Supplier records and due balances" },
+    "/supplierPayments/{paymentId}": { "schema": { "$ref": "#/entities/SupplierPayment" }, "description": "Supplier due payment history" },
+    "/purchases/{purchaseId}": { "schema": { "$ref": "#/entities/Purchase" }, "description": "Multi-item supplier purchase invoices" },
+    "/customers/{customerId}": { "schema": { "$ref": "#/entities/Customer" }, "description": "Customer directory and due balances" },
+    "/customerPayments/{paymentId}": { "schema": { "$ref": "#/entities/CustomerPayment" }, "description": "Customer due collection receipts and audit history" },
+    "/sales/{saleId}": { "schema": { "$ref": "#/entities/Sale" }, "description": "POS sale invoices" },
+    "/saleProfitSnapshots/{saleId}": { "schema": { "$ref": "#/entities/SaleProfitSnapshot" }, "description": "Restricted locked historical profit and COGS snapshots" },
+    "/services/{serviceId}": { "schema": { "$ref": "#/entities/ServiceJob" }, "description": "Motorcycle servicing job cards" },
+    "/expenses/{expenseId}": { "schema": { "$ref": "#/entities/Expense" }, "description": "Garage operating expenses" },
+    "/employees/{employeeId}": { "schema": { "$ref": "#/entities/Employee" }, "description": "Employee records and salary balances" },
+    "/salaries/{salaryId}": { "schema": { "$ref": "#/entities/SalaryPayment" }, "description": "Employee salary payment receipts" },
+    "/attendance/{recordId}": { "schema": { "$ref": "#/entities/AttendanceRecord" }, "description": "Daily employee attendance and leave logs" },
+    "/notes/{noteId}": { "schema": { "$ref": "#/entities/Note" }, "description": "Unlimited digital notebook entries" },
+    "/notifications/{notificationId}": { "schema": { "$ref": "#/entities/NotificationState" }, "description": "Persistent read states and notifications" },
+    "/auditLogs/{logId}": { "schema": { "$ref": "#/entities/AuditLog" }, "description": "Immutable system audit log" },
+    "/settings/{settingId}": { "schema": { "$ref": "#/entities/GarageSettings" }, "description": "Garage configuration and templates" }
+  }
+}

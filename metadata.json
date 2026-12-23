@@ -1,0 +1,6 @@
+{
+  "name": "AMGMS - Advanced Motorcycle Garage Management System",
+  "description": "Complete motorcycle garage management software for spare parts inventory, POS sales, purchases, servicing job cards, customer dues, profit and loss accounting, employees, receipts, and backups.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
