@@ -2,8 +2,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Plus, Trash2, ShoppingBag, Users, Wallet, Receipt, X } from 'lucide-react';
 import { useAMGMS } from '../context/AMGMSContext';
 import { useToast } from '../context/ToastContext';
-import { PAYMENT_METHODS, type PaymentMethod, type PurchaseItem, type Supplier } from '../types/amgms';
-import { formatBDT, formatDisplayDateTime, getFriendlyErrorMessage, makeDocNumber, nowISO } from '../lib/utils';
+import { PAYMENT_METHODS, PRODUCT_CATEGORIES, PRODUCT_UNITS, type PaymentMethod, type PurchaseItem, type Supplier } from '../types/amgms';
+import { formatBDT, formatDisplayDateTime, getFriendlyErrorMessage, makeDocNumber, nowISO, todayISO } from '../lib/utils';
 
 export function PurchasesPage() {
   const {
@@ -15,6 +15,7 @@ export function PurchasesPage() {
     permissions,
     saveSupplier,
     deleteSupplier,
+    saveProduct,
     recordPurchase,
     recordSupplierPayment,
     setActiveReceipt,
@@ -45,6 +46,25 @@ export function PurchasesPage() {
   const [payMethod, setPayMethod] = useState<PaymentMethod>('Cash');
   const [payNote, setPayNote] = useState('');
 
+  // Quick add new product modal (opened when tapping + যোগ with no product selected)
+  const [prodModalOpen, setProdModalOpen] = useState(false);
+  const [prodSaving, setProdSaving] = useState(false);
+  const [prodForm, setProdForm] = useState<{
+    name: string;
+    category: string;
+    unit: string;
+    quantity: number;
+    rate: number;
+    sellingPrice: number;
+  }>({
+    name: '',
+    category: PRODUCT_CATEGORIES[0] || 'Engine Oil',
+    unit: PRODUCT_UNITS[0] || 'Pcs',
+    quantity: 1,
+    rate: 0,
+    sellingPrice: 0,
+  });
+
   // Pre-fill restock product when clicked from Dashboard or Stock Alerts
   useEffect(() => {
     if (!restockProductId) return;
@@ -64,16 +84,97 @@ export function PurchasesPage() {
   }, [restockProductId, products, productCosts, setRestockProductId]);
 
   const addLine = () => {
-    if (!pickProductId) return;
+    if (!pickProductId) {
+      if (permissions.manageProducts) {
+        setProdForm({
+          name: '',
+          category: PRODUCT_CATEGORIES[0] || 'Engine Oil',
+          unit: PRODUCT_UNITS[0] || 'Pcs',
+          quantity: 1,
+          rate: 0,
+          sellingPrice: 0,
+        });
+        setProdModalOpen(true);
+      } else {
+        toast('উপরের তালিকা থেকে একটি পণ্য নির্বাচন করুন।', 'warning');
+      }
+      return;
+    }
     const p = products.find((x) => x.id === pickProductId);
-    if (!p) return;
+    if (!p) {
+      toast('নির্বাচিত পণ্যটি পাওয়া যায়নি।', 'error');
+      return;
+    }
     const rate = productCosts[p.id] || 0;
-    setItems((prev) =>
-      prev.some((i) => i.productId === p.id)
-        ? prev
-        : [...prev, { productId: p.id, productName: p.name, sku: p.sku, quantity: 1, rate, total: rate }]
-    );
+    const alreadyExists = items.some((i) => i.productId === p.id);
+    if (alreadyExists) {
+      setItems((prev) =>
+        prev.map((i) => {
+          if (i.productId !== p.id) return i;
+          const nextQty = i.quantity + 1;
+          return { ...i, quantity: nextQty, total: nextQty * i.rate };
+        })
+      );
+      toast(`"${p.name}"-এর পরিমাণ ১ বাড়ানো হয়েছে।`, 'info');
+    } else {
+      setItems((prev) => [
+        ...prev,
+        { productId: p.id, productName: p.name, sku: p.sku, quantity: 1, rate, total: rate },
+      ]);
+      toast(`"${p.name}" তালিকায় যোগ হয়েছে।`, 'success');
+    }
     setPickProductId('');
+  };
+
+  const handleQuickAddProduct = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanName = prodForm.name.trim();
+    if (!cleanName) {
+      toast('পণ্যের নাম আবশ্যক।', 'error');
+      return;
+    }
+    const qty = Math.max(1, Math.floor(Number(prodForm.quantity) || 1));
+    const rate = Math.max(0, Number(prodForm.rate) || 0);
+    const sellPrice = Math.max(0, Number(prodForm.sellingPrice) || rate);
+    const code = makeDocNumber('PRD');
+    setProdSaving(true);
+    try {
+      const sup = suppliers.find((s) => s.id === supplierId);
+      const newId = await saveProduct(
+        {
+          code,
+          name: cleanName,
+          category: prodForm.category,
+          brand: '',
+          model: '',
+          unit: prodForm.unit,
+          sku: code,
+          barcode: String(Date.now()).slice(-10),
+          qrCode: `AMGMS:${code}`,
+          supplierId: supplierId || '',
+          supplierName: sup?.name || '',
+          sellingPrice: sellPrice,
+          wholesalePrice: sellPrice,
+          currentStock: 0,
+          minStockLimit: 5,
+          maxStockLimit: 30,
+          entryDate: todayISO(),
+          status: 'active',
+        },
+        rate
+      );
+      if (newId) {
+        setItems((prev) => [
+          ...prev,
+          { productId: newId, productName: cleanName, sku: code, quantity: qty, rate, total: qty * rate },
+        ]);
+      }
+      setProdModalOpen(false);
+    } catch (err) {
+      toast(getFriendlyErrorMessage(err, 'পণ্য যোগ করতে সমস্যা হয়েছে।'), 'error');
+    } finally {
+      setProdSaving(false);
+    }
   };
 
   const updateLine = (productId: string, field: 'quantity' | 'rate', val: number) => {
@@ -267,13 +368,13 @@ export function PurchasesPage() {
             <div>
               <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">পণ্য যোগ করুন</label>
               <div className="mt-1 flex gap-2">
-                <select value={pickProductId} onChange={(e) => setPickProductId(e.target.value)} className="flex-1 px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm">
+                <select value={pickProductId} onChange={(e) => setPickProductId(e.target.value)} className="flex-1 min-w-0 px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm">
                   <option value="">— পণ্য নির্বাচন করুন —</option>
                   {products.map((p) => (
                     <option key={p.id} value={p.id}>{p.name} (স্টক: {p.currentStock})</option>
                   ))}
                 </select>
-                <button type="button" onClick={addLine} className="px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer inline-flex items-center gap-1">
+                <button type="button" onClick={addLine} className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer inline-flex items-center gap-1 shrink-0 whitespace-nowrap">
                   <Plus className="w-4 h-4" /> যোগ
                 </button>
               </div>
@@ -466,6 +567,102 @@ export function PurchasesPage() {
             </select>
             <input placeholder="নোট" value={payNote} onChange={(e) => setPayNote(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm" />
             <button type="submit" className="w-full py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold cursor-pointer">পেমেন্ট নিশ্চিত করুন</button>
+          </form>
+        </div>
+      )}
+
+      {/* Quick Add New Product Modal */}
+      {prodModalOpen && (
+        <div
+          className="fixed inset-0 z-[9970] flex items-center justify-center bg-slate-950/60 p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setProdModalOpen(false);
+          }}
+        >
+          <form onSubmit={handleQuickAddProduct} className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-3.5 shadow-2xl">
+            <div className="flex justify-between items-center">
+              <h3 className="text-base font-bold">নতুন পণ্য যোগ করুন</h3>
+              <button type="button" onClick={() => setProdModalOpen(false)} className="cursor-pointer"><X className="w-4 h-4" /></button>
+            </div>
+            <p className="text-xs text-slate-500">
+              পণ্যটি সরাসরি ইনভেন্টরিতে সেভ হবে এবং ক্রয় তালিকায় যুক্ত হবে।
+            </p>
+            <input
+              required
+              placeholder="পণ্যের নাম *"
+              value={prodForm.name}
+              onChange={(e) => setProdForm({ ...prodForm, name: e.target.value })}
+              className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm"
+            />
+            <div className="grid grid-cols-2 gap-2.5 text-xs">
+              <label>
+                <span className="text-slate-500">ক্যাটাগরি</span>
+                <select
+                  value={prodForm.category}
+                  onChange={(e) => setProdForm({ ...prodForm, category: e.target.value })}
+                  className="mt-1 w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm"
+                >
+                  {PRODUCT_CATEGORIES.map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                <span className="text-slate-500">ইউনিট</span>
+                <select
+                  value={prodForm.unit}
+                  onChange={(e) => setProdForm({ ...prodForm, unit: e.target.value })}
+                  className="mt-1 w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm"
+                >
+                  {PRODUCT_UNITS.map((u) => (
+                    <option key={u} value={u}>{u}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <div className="grid grid-cols-3 gap-2.5 text-xs">
+              <label>
+                <span className="text-slate-500">পরিমাণ</span>
+                <input
+                  type="number"
+                  min={1}
+                  required
+                  value={prodForm.quantity}
+                  onChange={(e) => setProdForm({ ...prodForm, quantity: Number(e.target.value) })}
+                  className="mt-1 w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-mono text-sm"
+                />
+              </label>
+              <label>
+                <span className="text-slate-500">ক্রয় দর (৳)</span>
+                <input
+                  type="number"
+                  min={0}
+                  step="any"
+                  value={prodForm.rate}
+                  onChange={(e) => setProdForm({ ...prodForm, rate: Number(e.target.value) })}
+                  className="mt-1 w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-mono text-sm"
+                />
+              </label>
+              <label>
+                <span className="text-slate-500">বিক্রয় মূল্য (৳)</span>
+                <input
+                  type="number"
+                  min={0}
+                  step="any"
+                  value={prodForm.sellingPrice}
+                  onChange={(e) => setProdForm({ ...prodForm, sellingPrice: Number(e.target.value) })}
+                  className="mt-1 w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-mono text-sm"
+                />
+              </label>
+            </div>
+            <div className="flex gap-2 pt-1">
+              <button type="button" onClick={() => setProdModalOpen(false)} className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-semibold cursor-pointer">
+                বাতিল
+              </button>
+              <button type="submit" disabled={prodSaving} className="flex-1 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold cursor-pointer disabled:opacity-60">
+                {prodSaving ? 'যোগ হচ্ছে...' : 'পণ্য যোগ করুন'}
+              </button>
+            </div>
           </form>
         </div>
       )}

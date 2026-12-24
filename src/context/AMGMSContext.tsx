@@ -204,7 +204,7 @@ export interface AMGMSContextValue {
 
   // Actions
   saveSettings: (next: Partial<GarageSettings>) => Promise<void>;
-  saveProduct: (product: Omit<Product, 'id'> & { id?: string }, purchasePrice?: number) => Promise<void>;
+  saveProduct: (product: Omit<Product, 'id'> & { id?: string }, purchasePrice?: number) => Promise<string>;
   deleteProduct: (id: string) => Promise<void>;
   adjustStock: (input: {
     productId: string;
@@ -1772,7 +1772,7 @@ export function AMGMSProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const saveProduct = async (product: Omit<Product, 'id'> & { id?: string }, purchasePrice?: number) => {
+  const saveProduct = async (product: Omit<Product, 'id'> & { id?: string }, purchasePrice?: number): Promise<string> => {
     const isEdit = Boolean(product.id);
     const id = product.id || makeId('prd');
     const clean: Product = {
@@ -1841,8 +1841,10 @@ export function AMGMSProvider({ children }: { children: React.ReactNode }) {
       }
       await logAudit(isEdit ? 'update' : 'create', 'product', `${clean.name} (SKU: ${clean.sku})`, id);
       toast(isEdit ? 'পণ্য আপডেট হয়েছে।' : 'নতুন পণ্য যোগ হয়েছে।', 'success');
+      return id;
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, `products/${id}`);
+      throw error;
     }
   };
 
