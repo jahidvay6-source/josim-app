@@ -87,6 +87,10 @@ export default defineConfig({
         find: /^\.\.\/lib\/exportStandaloneHtml$/,
         replacement: path.resolve(__dirname, 'src/standalone/noopExport.ts'),
       },
+      {
+        find: /^\.\/lib\/pwaAutoUpdate$/,
+        replacement: path.resolve(__dirname, 'src/standalone/noopPwaUpdate.ts'),
+      },
     ],
   },
   build: {

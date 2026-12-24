@@ -31,19 +31,19 @@ export const isPopupAuthBlocked = isNonHttpOrigin || isEmbeddedWebView;
 
 const app = initializeApp(firebaseConfig);
 function createDb() {
-  try {
-    if (isNonHttpOrigin) {
-      return getFirestore(app, firebaseConfig.firestoreDatabaseId);
-    }
-    return initializeFirestore(
-      app,
-      {
-        localCache: persistentLocalCache({
-          tabManager: persistentMultipleTabManager(),
+  const settings = {
+    experimentalAutoDetectLongPolling: true,
+    ignoreUndefinedProperties: true,
+    ...(isNonHttpOrigin
+      ? {}
+      : {
+          localCache: persistentLocalCache({
+            tabManager: persistentMultipleTabManager(),
+          }),
         }),
-      },
-      firebaseConfig.firestoreDatabaseId
-    );
+  };
+  try {
+    return initializeFirestore(app, settings, firebaseConfig.firestoreDatabaseId);
   } catch {
     return getFirestore(app, firebaseConfig.firestoreDatabaseId);
   }
@@ -110,12 +110,15 @@ export function handleFirestoreError(
 }
 
 export async function testFirestoreConnection(): Promise<boolean> {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    return false;
+  }
   try {
     await getDocFromServer(doc(db, 'settings', 'main'));
     return true;
   } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
+    const msg = error instanceof Error ? error.message.toLowerCase() : '';
+    if (msg.includes('offline') || msg.includes('unavailable') || msg.includes('network')) {
       return false;
     }
     // Permission denied before login is expected and confirms server reachability

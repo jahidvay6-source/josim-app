@@ -15,6 +15,11 @@ import {
   Settings,
   Wifi,
   WifiOff,
+  RotateCcw,
+  Trash2,
+  AlertTriangle,
+  X,
+  Loader2,
 } from 'lucide-react';
 import { useAMGMS } from '../context/AMGMSContext';
 import { useToast } from '../context/ToastContext';
@@ -37,11 +42,60 @@ export function SettingsPage() {
     effectiveRole,
     settings,
     handleLogout,
+    resetAccountsData,
+    factoryResetData,
+    registerBackInterceptor,
   } = useAMGMS();
   const { toast } = useToast();
   const [isOnline, setIsOnline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
+  const [resetModalOpen, setResetModalOpen] = useState(false);
+  const [resetStep, setResetStep] = useState<'menu' | 'accounts' | 'factory'>('menu');
+  const [resetBusy, setResetBusy] = useState(false);
+
+  useEffect(() => {
+    registerBackInterceptor(() => {
+      if (resetModalOpen && !resetBusy) {
+        setResetModalOpen(false);
+        setResetStep('menu');
+        return true;
+      }
+      return false;
+    });
+    return () => registerBackInterceptor(null);
+  }, [resetModalOpen, resetBusy, registerBackInterceptor]);
+
+  const closeResetModal = () => {
+    if (resetBusy) return;
+    setResetModalOpen(false);
+    setResetStep('menu');
+  };
+
+  const handleConfirmReset = async () => {
+    if (resetStep === 'menu' || resetBusy) return;
+    setResetBusy(true);
+    try {
+      if (resetStep === 'accounts') {
+        await resetAccountsData();
+      } else {
+        await factoryResetData();
+      }
+      setResetModalOpen(false);
+      setResetStep('menu');
+    } catch (err) {
+      toast(
+        err instanceof Error
+          ? err.message
+          : lang === 'bn'
+          ? 'রিসেট সম্পন্ন করা যায়নি। আবার চেষ্টা করুন।'
+          : 'Reset failed. Please try again.',
+        'error'
+      );
+    } finally {
+      setResetBusy(false);
+    }
+  };
 
   useEffect(() => {
     const onOnline = () => setIsOnline(true);
@@ -371,6 +425,35 @@ export function SettingsPage() {
         </div>
       </div>
 
+      {/* Reset Options (Admin / Workspace Owner) */}
+      {(permissions.manageAdmin || isRealAdmin) && (
+        <button
+          type="button"
+          onClick={() => {
+            setResetStep('menu');
+            setResetModalOpen(true);
+          }}
+          className="w-full rounded-2xl border border-amber-200 dark:border-amber-900/60 bg-white dark:bg-slate-900 hover:bg-amber-50/70 dark:hover:bg-amber-950/25 px-5 py-4 flex items-center justify-between gap-3 shadow-sm transition-colors cursor-pointer text-left"
+        >
+          <span className="flex items-center gap-3.5 min-w-0">
+            <span className="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+              <RotateCcw className="w-5 h-5" />
+            </span>
+            <span className="min-w-0">
+              <span className="block text-sm font-extrabold text-slate-900 dark:text-white">
+                {lang === 'bn' ? 'রিসেট অপশন' : 'Reset Options'}
+              </span>
+              <span className="block text-xs text-slate-500 dark:text-slate-400">
+                {lang === 'bn'
+                  ? 'হিসাব রিসেট অথবা সম্পূর্ণ ফ্যাক্টরি রিসেট করুন'
+                  : 'Reset accounts only or factory reset the entire app'}
+              </span>
+            </span>
+          </span>
+          <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+        </button>
+      )}
+
       {/* Sign Out */}
       <button
         type="button"
@@ -380,6 +463,158 @@ export function SettingsPage() {
         <LogOut className="w-4 h-4" />
         {lang === 'bn' ? 'লগআউট করুন' : 'Sign Out'}
       </button>
+
+      {/* Reset Popup Modal */}
+      {resetModalOpen && (
+        <div
+          className="fixed inset-0 z-[9995] flex items-center justify-center bg-slate-950/65 backdrop-blur-xs p-4"
+          onClick={closeResetModal}
+        >
+          <div
+            className="w-full max-w-md rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-2xl space-y-5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div
+                  className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 ${
+                    resetStep === 'factory'
+                      ? 'bg-rose-100 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400'
+                      : 'bg-amber-100 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400'
+                  }`}
+                >
+                  {resetStep === 'menu' ? (
+                    <RotateCcw className="w-5 h-5" />
+                  ) : (
+                    <AlertTriangle className="w-5 h-5" />
+                  )}
+                </div>
+                <div>
+                  <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
+                    {resetStep === 'menu'
+                      ? lang === 'bn' ? 'রিসেট অপশন নির্বাচন করুন' : 'Choose Reset Option'
+                      : resetStep === 'accounts'
+                      ? lang === 'bn' ? 'হিসাব রিসেট নিশ্চিত করুন' : 'Confirm Account Reset'
+                      : lang === 'bn' ? 'ফ্যাক্টরি রিসেট নিশ্চিত করুন' : 'Confirm Factory Reset'}
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    {resetStep === 'menu'
+                      ? lang === 'bn' ? 'আপনি কী রিসেট করতে চান বেছে নিন' : 'Select what you want to reset'
+                      : lang === 'bn' ? 'এই কাজটি সম্পন্ন হলে পূর্বের ডাটা ফিরে আসবে না' : 'This action cannot be undone'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={resetBusy}
+                onClick={closeResetModal}
+                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer disabled:opacity-50"
+                aria-label="Close"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {resetStep === 'menu' ? (
+              <div className="space-y-3">
+                <button
+                  type="button"
+                  onClick={() => setResetStep('accounts')}
+                  className="w-full rounded-2xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/70 dark:bg-amber-950/25 hover:bg-amber-100/80 dark:hover:bg-amber-950/45 p-4 text-left transition-colors cursor-pointer flex items-start gap-3"
+                >
+                  <div className="w-10 h-10 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0">
+                    <RotateCcw className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-sm font-extrabold text-slate-900 dark:text-white">
+                      {lang === 'bn' ? 'হিসাব রিসেট' : 'Account Reset'}
+                    </p>
+                    <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
+                      {lang === 'bn'
+                        ? 'শুধুমাত্র বিক্রয়, ক্রয়, সার্ভিস, খরচ, পেমেন্ট, বকেয়া হিসাব, বেতন ও হাজিরা মুছে যাবে। পণ্য, কাস্টমার/সাপ্লায়ার তালিকা, কর্মচারী, নোট ও সেটিংস অক্ষুণ্ণ থাকবে।'
+                        : 'Clears only sales, purchases, services, expenses, payments, due balances, salaries, and attendance. Products, contacts, employees, notes, and settings stay safe.'}
+                    </p>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setResetStep('factory')}
+                  className="w-full rounded-2xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/70 dark:bg-rose-950/25 hover:bg-rose-100/80 dark:hover:bg-rose-950/45 p-4 text-left transition-colors cursor-pointer flex items-start gap-3"
+                >
+                  <div className="w-10 h-10 rounded-xl bg-rose-600 text-white flex items-center justify-center shrink-0">
+                    <Trash2 className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-sm font-extrabold text-rose-700 dark:text-rose-400">
+                      {lang === 'bn' ? 'ফ্যাক্টরি রিসেট' : 'Factory Reset'}
+                    </p>
+                    <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
+                      {lang === 'bn'
+                        ? 'পণ্য, কাস্টমার, সাপ্লায়ার, কর্মচারী, নোট, সব হিসাব ও সেটিংস মুছে পুরো সফটওয়্যারটি সম্পূর্ণ নতুন হয়ে যাবে (শুধু আপনার Gmail লগইন চালু থাকবে)।'
+                        : 'Deletes all products, customers, suppliers, employees, notes, accounting records, and resets settings so the entire app starts completely fresh.'}
+                    </p>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={closeResetModal}
+                  className="w-full py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-sm font-bold cursor-pointer transition-colors"
+                >
+                  {lang === 'bn' ? 'বাতিল করুন' : 'Cancel'}
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <div
+                  className={`rounded-2xl border p-4 text-xs leading-relaxed ${
+                    resetStep === 'factory'
+                      ? 'border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/35 text-rose-800 dark:text-rose-200'
+                      : 'border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/35 text-amber-900 dark:text-amber-200'
+                  }`}
+                >
+                  {resetStep === 'accounts'
+                    ? lang === 'bn'
+                      ? 'আপনি কি নিশ্চিতভাবে সব হিসাব রিসেট করতে চান? আপনার সব বিক্রয়, ক্রয়, সার্ভিস, খরচ, পেমেন্ট ও বকেয়া হিসাব মুছে ০ হয়ে যাবে—তবে পণ্য, কাস্টমার/সাপ্লায়ার তালিকা, কর্মচারী, নোট ও সেটিংস থাকবে।'
+                      : 'Are you sure you want to reset all accounting records? Sales, purchases, services, expenses, payments, and due balances will be cleared while products, contacts, and settings remain.'
+                    : lang === 'bn'
+                    ? 'আপনি কি নিশ্চিতভাবে ফ্যাক্টরি রিসেট করতে চান? আপনার সব পণ্য, কাস্টমার, সাপ্লায়ার, কর্মচারী, নোট, সব হিসাব ও সেটিংস স্থায়ীভাবে মুছে গিয়ে সফটওয়্যারটি সম্পূর্ণ নতুন হয়ে যাবে!'
+                    : 'Are you sure you want to factory reset? All products, contacts, employees, notes, transactions, and settings will be permanently wiped and the app will become brand new!'}
+                </div>
+
+                <div className="flex items-center gap-2.5">
+                  <button
+                    type="button"
+                    disabled={resetBusy}
+                    onClick={() => setResetStep('menu')}
+                    className="flex-1 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-sm font-bold cursor-pointer disabled:opacity-50"
+                  >
+                    {lang === 'bn' ? 'পিছনে যান' : 'Back'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={resetBusy}
+                    onClick={handleConfirmReset}
+                    className={`flex-1 py-2.5 rounded-xl text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 shadow-sm ${
+                      resetStep === 'factory'
+                        ? 'bg-rose-600 hover:bg-rose-700'
+                        : 'bg-amber-600 hover:bg-amber-700'
+                    }`}
+                  >
+                    {resetBusy && <Loader2 className="w-4 h-4 animate-spin" />}
+                    {resetBusy
+                      ? lang === 'bn' ? 'রিসেট হচ্ছে...' : 'Resetting...'
+                      : resetStep === 'factory'
+                      ? lang === 'bn' ? 'হ্যাঁ, ফ্যাক্টরি রিসেট' : 'Yes, Factory Reset'
+                      : lang === 'bn' ? 'হ্যাঁ, হিসাব রিসেট' : 'Yes, Reset Accounts'}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

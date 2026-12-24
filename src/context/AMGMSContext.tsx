@@ -26,7 +26,6 @@ import {
   logoutUser,
   OperationType,
   signInWithGoogle,
-  testFirestoreConnection,
   waitForCloudSync,
 } from '../lib/firebase';
 import { getPendingWriteCount } from '../lib/dbClient';
@@ -273,6 +272,8 @@ export interface AMGMSContextValue {
     updatedSale: Sale;
   }>;
   purgeOldRecords: (manual?: boolean) => Promise<number>;
+  resetAccountsData: () => Promise<void>;
+  factoryResetData: () => Promise<void>;
   saveServiceJob: (job: Omit<ServiceJob, 'id'> & { id?: string }) => Promise<ServiceJob>;
   deleteServiceJob: (id: string) => Promise<void>;
   saveExpense: (e: Omit<Expense, 'id'> & { id?: string }) => Promise<void>;
@@ -563,11 +564,7 @@ export function AMGMSProvider({ children }: { children: React.ReactNode }) {
     }
   }, [lang]);
 
-  // Initial Firestore connectivity probe
-  useEffect(() => {
-    if (isNonHttpOrigin) return;
-    testFirestoreConnection().catch(() => {});
-  }, []);
+  // Connectivity is handled seamlessly by Firestore persistentLocalCache and online listeners.
 
   // Auth listener & RBAC profile bootstrap (strictly real Google Sign-In on first login;
   // stays logged in indefinitely offline/online until explicit Sign Out — zero auto-logout).
@@ -1142,6 +1139,283 @@ export function AMGMSProvider({ children }: { children: React.ReactNode }) {
       toast,
     ]
   );
+
+  // Helper to delete every document in the given scoped collections in safe chunks of 350
+  const deleteWorkspaceCollections = useCallback(
+    async (colNames: string[], fallbackIds: Record<string, string[]>) => {
+      const toDelete: Array<{ col: string; id: string }> = [];
+      for (const col of colNames) {
+        const seen = new Set<string>();
+        try {
+          const snap = await getDocs(collection(db, col));
+          snap.docs.forEach((d) => {
+            if (!seen.has(d.id)) {
+              seen.add(d.id);
+              toDelete.push({ col, id: d.id });
+            }
+          });
+        } catch {
+          // Offline fallback to in-memory IDs
+        }
+        (fallbackIds[col] || []).forEach((id) => {
+          if (id && !seen.has(id)) {
+            seen.add(id);
+            toDelete.push({ col, id });
+          }
+        });
+      }
+
+      for (let i = 0; i < toDelete.length; i += 350) {
+        const chunk = toDelete.slice(i, i + 350);
+        const batch = writeBatch(db);
+        chunk.forEach((item) => batch.delete(doc(db, item.col, item.id)));
+        await batch.commit();
+      }
+      return toDelete.length;
+    },
+    []
+  );
+
+  const resetAccountsData = useCallback(async () => {
+    if (!userAccount || !['super_admin', 'admin'].includes(userAccount.role)) {
+      toast('রিসেট করার অনুমতি শুধুমাত্র অ্যাডমিনের রয়েছে।', 'warning');
+      return;
+    }
+
+    const isPersonalWorkspace = Boolean(getActiveWorkspacePrefix());
+    const accountingCols = [
+      'sales',
+      'saleProfitSnapshots',
+      'purchases',
+      'services',
+      'expenses',
+      'customerPayments',
+      'supplierPayments',
+      'stockMovements',
+      'salaries',
+      'attendance',
+      'notifications',
+      ...(isPersonalWorkspace ? ['auditLogs'] : []),
+    ];
+
+    const fallbackIds: Record<string, string[]> = {
+      sales: sales.map((x) => x.id),
+      saleProfitSnapshots: Object.keys(saleProfitSnapshots),
+      purchases: purchases.map((x) => x.id),
+      services: services.map((x) => x.id),
+      expenses: expenses.map((x) => x.id),
+      customerPayments: customerPayments.map((x) => x.id),
+      supplierPayments: supplierPayments.map((x) => x.id),
+      stockMovements: stockMovements.map((x) => x.id),
+      salaries: salaries.map((x) => x.id),
+      attendance: attendance.map((x) => x.id),
+      notifications: persistedNotifs.map((x) => x.id),
+      ...(isPersonalWorkspace ? { auditLogs: auditLogs.map((x) => x.id) } : {}),
+    };
+
+    try {
+      await deleteWorkspaceCollections(accountingCols, fallbackIds);
+
+      // Reset customer & supplier running balances to 0 while keeping their master profiles intact
+      const ts = nowISO();
+      const updates: Array<{ col: 'customers' | 'suppliers'; id: string; data: Record<string, unknown> }> = [];
+      customers.forEach((c) => {
+        updates.push({
+          col: 'customers',
+          id: c.id,
+          data: {
+            totalPurchase: 0,
+            totalPaid: 0,
+            totalDue: 0,
+            totalDiscount: 0,
+            loyaltyPoints: 0,
+            updatedAt: ts,
+          },
+        });
+      });
+      suppliers.forEach((s) => {
+        updates.push({
+          col: 'suppliers',
+          id: s.id,
+          data: {
+            totalPurchase: 0,
+            totalPaid: 0,
+            totalDue: 0,
+            updatedAt: ts,
+          },
+        });
+      });
+
+      for (let i = 0; i < updates.length; i += 350) {
+        const chunk = updates.slice(i, i + 350);
+        const batch = writeBatch(db);
+        chunk.forEach((u) => batch.update(doc(db, u.col, u.id), u.data));
+        await batch.commit();
+      }
+
+      setSales([]);
+      setSaleProfitSnapshots({});
+      setPurchases([]);
+      setServices([]);
+      setExpenses([]);
+      setCustomerPayments([]);
+      setSupplierPayments([]);
+      setStockMovements([]);
+      setSalaries([]);
+      setAttendance([]);
+      setPersistedNotifs([]);
+      if (isPersonalWorkspace) setAuditLogs([]);
+      setCustomers((prev) =>
+        prev.map((c) => ({
+          ...c,
+          totalPurchase: 0,
+          totalPaid: 0,
+          totalDue: 0,
+          totalDiscount: 0,
+          loyaltyPoints: 0,
+          updatedAt: ts,
+        }))
+      );
+      setSuppliers((prev) =>
+        prev.map((s) => ({
+          ...s,
+          totalPurchase: 0,
+          totalPaid: 0,
+          totalDue: 0,
+          updatedAt: ts,
+        }))
+      );
+      setPosCart([]);
+
+      logAudit('reset_accounts', 'system', 'Reset all accounting & transaction records (catalog & profiles kept)').catch(() => {});
+      toast('সব হিসাব সফলভাবে রিসেট হয়েছে। পণ্য, কাস্টমার ও সেটিংস অক্ষুণ্ণ রয়েছে।', 'success');
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, 'resetAccounts');
+    }
+  }, [
+    userAccount,
+    sales,
+    saleProfitSnapshots,
+    purchases,
+    services,
+    expenses,
+    customerPayments,
+    supplierPayments,
+    stockMovements,
+    salaries,
+    attendance,
+    persistedNotifs,
+    auditLogs,
+    customers,
+    suppliers,
+    deleteWorkspaceCollections,
+    logAudit,
+    toast,
+  ]);
+
+  const factoryResetData = useCallback(async () => {
+    if (!userAccount || !['super_admin', 'admin'].includes(userAccount.role)) {
+      toast('ফ্যাক্টরি রিসেট করার অনুমতি শুধুমাত্র অ্যাডমিনের রয়েছে।', 'warning');
+      return;
+    }
+
+    const isPersonalWorkspace = Boolean(getActiveWorkspacePrefix());
+    const allWorkspaceCols = [
+      'products',
+      'productCosts',
+      'stockMovements',
+      'suppliers',
+      'supplierPayments',
+      'purchases',
+      'customers',
+      'customerPayments',
+      'sales',
+      'saleProfitSnapshots',
+      'services',
+      'expenses',
+      'employees',
+      'salaries',
+      'attendance',
+      'notes',
+      'notifications',
+      ...(isPersonalWorkspace ? ['auditLogs'] : []),
+    ];
+
+    const fallbackIds: Record<string, string[]> = {
+      products: products.map((x) => x.id),
+      productCosts: Object.keys(productCosts),
+      stockMovements: stockMovements.map((x) => x.id),
+      suppliers: suppliers.map((x) => x.id),
+      supplierPayments: supplierPayments.map((x) => x.id),
+      purchases: purchases.map((x) => x.id),
+      customers: customers.map((x) => x.id),
+      customerPayments: customerPayments.map((x) => x.id),
+      sales: sales.map((x) => x.id),
+      saleProfitSnapshots: Object.keys(saleProfitSnapshots),
+      services: services.map((x) => x.id),
+      expenses: expenses.map((x) => x.id),
+      employees: employees.map((x) => x.id),
+      salaries: salaries.map((x) => x.id),
+      attendance: attendance.map((x) => x.id),
+      notes: notes.map((x) => x.id),
+      notifications: persistedNotifs.map((x) => x.id),
+      ...(isPersonalWorkspace ? { auditLogs: auditLogs.map((x) => x.id) } : {}),
+    };
+
+    try {
+      await deleteWorkspaceCollections(allWorkspaceCols, fallbackIds);
+      const freshSettings: GarageSettings = cleanForFirestore({
+        ...DEFAULT_SETTINGS,
+        id: 'main',
+        email: userAccount.email || DEFAULT_SETTINGS.email,
+      });
+      await setDoc(doc(db, 'settings', 'main'), freshSettings);
+
+      const keepUsers = users;
+      const keepInvites = staffInvites;
+      resetWorkspaceMemory();
+      setSettings(freshSettings);
+      if (!isPersonalWorkspace) {
+        setUsers(keepUsers);
+        setStaffInvites(keepInvites);
+      } else {
+        setUsers([userAccount]);
+      }
+      setPosCart([]);
+      setTheme('light');
+      setLang('bn');
+      setActivePage('dashboard');
+
+      toast('ফ্যাক্টরি রিসেট সম্পন্ন হয়েছে—সফটওয়্যারটি সম্পূর্ণ নতুন অবস্থায় ফিরে গেছে।', 'success');
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, 'factoryReset');
+    }
+  }, [
+    userAccount,
+    products,
+    productCosts,
+    stockMovements,
+    suppliers,
+    supplierPayments,
+    purchases,
+    customers,
+    customerPayments,
+    sales,
+    saleProfitSnapshots,
+    services,
+    expenses,
+    employees,
+    salaries,
+    attendance,
+    notes,
+    persistedNotifs,
+    auditLogs,
+    users,
+    staffInvites,
+    deleteWorkspaceCollections,
+    resetWorkspaceMemory,
+    toast,
+  ]);
 
   useEffect(() => {
     if (userAccount) {
@@ -3619,6 +3893,8 @@ export function AMGMSProvider({ children }: { children: React.ReactNode }) {
     settleUnlinkedBillDue,
     collectDueWithReturn,
     purgeOldRecords,
+    resetAccountsData,
+    factoryResetData,
     saveServiceJob,
     deleteServiceJob,
     saveExpense,
