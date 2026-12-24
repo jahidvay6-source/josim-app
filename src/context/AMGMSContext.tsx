@@ -2247,7 +2247,12 @@ export function AMGMSProvider({ children }: { children: React.ReactNode }) {
           };
         });
         const totalCogs = itemCosts.reduce((sum, ic) => sum + ic.quantity * ic.unitCostAtSale, 0);
-        const netProductRevenue = Math.max(0, sale.subtotal - sale.discountAmount);
+        const rawServiceIncome = (sale.serviceCharge || 0) + (sale.additionalCharge || 0);
+        const isServiceOnly = sale.items.length === 0 && sale.subtotal <= 0;
+        const netProductRevenue = isServiceOnly ? 0 : Math.max(0, sale.subtotal - sale.discountAmount);
+        const serviceIncome = isServiceOnly
+          ? Math.max(0, rawServiceIncome - sale.discountAmount)
+          : rawServiceIncome;
         newSnap = cleanForFirestore({
           id,
           saleId: id,
@@ -2256,7 +2261,7 @@ export function AMGMSProvider({ children }: { children: React.ReactNode }) {
           refundedCogs: 0,
           netProductRevenue,
           grossProfit: netProductRevenue - totalCogs,
-          serviceIncome: (sale.serviceCharge || 0) + (sale.additionalCharge || 0),
+          serviceIncome,
           itemCosts,
           date: sale.date,
         });
@@ -2293,7 +2298,12 @@ export function AMGMSProvider({ children }: { children: React.ReactNode }) {
         setCustomers((prev) => prev.map((x) => (x.id === nextCust!.id ? nextCust! : x)));
       }
       await logAudit('create', 'sale', `${sale.invoiceNumber} · ${sale.customerName} · ৳${sale.grandTotal}`, id);
-      toast('বিক্রয় সম্পন্ন হয়েছে ও স্টক কমেছে।', 'success');
+      toast(
+        sale.items.length === 0
+          ? 'সার্ভিস বিল সম্পন্ন হয়েছে।'
+          : 'বিক্রয় সম্পন্ন হয়েছে ও স্টক কমেছে।',
+        'success'
+      );
       return sale;
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, `sales/${id}`);

@@ -2,7 +2,6 @@ import React, { useMemo, useState } from 'react';
 import {
   X,
   ShoppingCart,
-  ShoppingBag,
   Package,
   Minus,
   Plus,
@@ -57,7 +56,6 @@ export function CartDrawerModal() {
     recordSale,
     saveCustomer,
     setActiveReceipt,
-    setActivePage,
   } = useAMGMS();
   const { toast } = useToast();
 
@@ -88,34 +86,41 @@ export function CartDrawerModal() {
   } | null>(null);
 
   const totals = useMemo(() => {
+    const hasProducts = posCart.length > 0;
     const itemDiscountTotal = posCart.reduce((s, i) => s + (Number(i.discountAmount) || 0), 0);
     const grossSubtotal = posCart.reduce(
       (s, i) => s + (Number(i.quantity) || 0) * (Number(i.unitPrice) || 0),
       0
     );
     const subtotal = posCart.reduce((s, i) => s + (Number(i.total) || 0), 0);
+    const svcCharge = Math.max(0, Number(serviceCharge) || 0);
+    const addCharge = Math.max(0, Number(additionalCharge) || 0);
+    const chargesTotal = svcCharge + addCharge;
+    const discountBase = hasProducts ? subtotal : chargesTotal;
     const discountAmount =
       discountType === 'fixed'
-        ? Math.min(subtotal, Math.max(0, Number(discountValue) || 0))
+        ? Math.min(discountBase, Math.max(0, Number(discountValue) || 0))
         : discountType === 'percent'
         ? Math.min(
-            subtotal,
-            Math.round((subtotal * Math.max(0, Math.min(100, Number(discountValue) || 0))) / 100)
+            discountBase,
+            Math.round((discountBase * Math.max(0, Math.min(100, Number(discountValue) || 0))) / 100)
           )
         : 0;
-    const afterDiscount = Math.max(0, subtotal - discountAmount);
-    const grandTotal = afterDiscount + (Number(serviceCharge) || 0) + (Number(additionalCharge) || 0);
+    const grandTotal = Math.max(0, subtotal + chargesTotal - discountAmount);
     const parsedPaid = paidInput === '' ? grandTotal : Number(paidInput);
     const paidAmount = Number.isFinite(parsedPaid)
       ? Math.max(0, Math.min(grandTotal, parsedPaid))
       : grandTotal;
     const dueAmount = Math.max(0, grandTotal - paidAmount);
     return {
+      hasProducts,
       grossSubtotal,
       itemDiscountTotal,
       subtotal,
+      svcCharge,
+      addCharge,
+      chargesTotal,
       discountAmount,
-      afterDiscount,
       grandTotal,
       paidAmount,
       dueAmount,
@@ -201,15 +206,19 @@ export function CartDrawerModal() {
   };
 
   const handleCheckout = async () => {
-    if (posCart.length === 0) {
-      toast('কার্টে কমপক্ষে একটি পণ্য যোগ করুন।', 'error');
+    const isServiceOnly = posCart.length === 0;
+    if (isServiceOnly && totals.grandTotal <= 0 && totals.chargesTotal <= 0) {
+      toast('সার্ভিস চার্জ, অতিরিক্ত চার্জ অথবা কমপক্ষে একটি পণ্য যোগ করুন।', 'error');
       return;
     }
     const finalName = customerName.trim() || 'Walk-in Customer';
+    const hasCustomCustomer =
+      (customerName.trim() !== '' && customerName.trim().toLowerCase() !== 'walk-in customer') ||
+      customerPhone.trim() !== '';
     setSubmitting(true);
     try {
       let linkedCustomerId = customerId;
-      if (!linkedCustomerId && totals.dueAmount > 0) {
+      if (!linkedCustomerId && (totals.dueAmount > 0 || hasCustomCustomer)) {
         const cleanPhone = customerPhone.trim();
         const cleanName = finalName.trim().toLowerCase();
         const existing = customers.find(
@@ -264,8 +273,12 @@ export function CartDrawerModal() {
       const sale = await recordSale(salePayload);
       if (sale) {
         setActiveReceipt({
-          kind: 'sale',
-          title: posSaleType === 'wholesale' ? 'পাইকারি বিক্রয় ইনভয়েস' : 'বিক্রয় ইনভয়েস',
+          kind: isServiceOnly ? 'service' : 'sale',
+          title: isServiceOnly
+            ? 'সার্ভিস বিল ইনভয়েস'
+            : posSaleType === 'wholesale'
+            ? 'পাইকারি বিক্রয় ইনভয়েস'
+            : 'বিক্রয় ইনভয়েস',
           number: sale.invoiceNumber,
           date: sale.date,
           partyLabel: 'কাস্টমার',
@@ -351,7 +364,7 @@ export function CartDrawerModal() {
             </div>
             <div className="min-w-0">
               <h2 className="text-base sm:text-lg font-extrabold leading-tight truncate">
-                কার্ট ({posCart.length} টি পণ্য)
+                {posCart.length > 0 ? `কার্ট (${posCart.length} টি পণ্য)` : 'কার্ট'}
               </h2>
               <p className="text-xs text-blue-100 font-mono tabular-nums">
                 সর্বমোট বিল: <span className="font-extrabold text-amber-300">{formatBDT(totals.grandTotal)}</span>
@@ -382,32 +395,9 @@ export function CartDrawerModal() {
 
         {/* Scrollable Body */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-6">
-          {posCart.length === 0 ? (
-            <div className="py-16 text-center space-y-3">
-              <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-blue-50 to-indigo-100 dark:from-slate-800 dark:to-slate-700 mx-auto flex items-center justify-center text-blue-500">
-                <ShoppingCart className="w-8 h-8" />
-              </div>
-              <p className="text-base font-extrabold text-slate-700 dark:text-slate-200">
-                আপনার কার্ট খালি
-              </p>
-              <p className="text-xs text-slate-400 max-w-xs mx-auto">
-                বিক্রয় (POS) পেজে পণ্যের উপর চাপ দিয়ে পরিমাণ ও বিক্রয় মূল্য দিয়ে &ldquo;ওকে&rdquo; চাপলে এখানে যোগ হবে
-              </p>
-              <button
-                type="button"
-                onClick={() => {
-                  setCartModalOpen(false);
-                  setActivePage('sales');
-                }}
-                className="mt-2 inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 text-white text-sm font-bold cursor-pointer shadow-md"
-              >
-                <ShoppingBag className="w-4 h-4" />
-                পণ্য নির্বাচন করুন
-              </button>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-              {/* Items List (ONLY Selling Price — NO Purchase Price) */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            {/* Items List (Only shown when products are added — NO Purchase Price) */}
+            {posCart.length > 0 && (
               <div className="lg:col-span-7 space-y-2.5">
                 <h3 className="text-xs font-extrabold uppercase tracking-wide text-slate-500 dark:text-slate-400">
                   নির্বাচিত পণ্যসমূহ
@@ -500,9 +490,10 @@ export function CartDrawerModal() {
                   );
                 })}
               </div>
+            )}
 
-              {/* Right: Customer & Payment Summary (NO Purchase Price or Profit) */}
-              <div className="lg:col-span-5 space-y-3.5">
+              {/* Right: Customer & Payment Summary (Always active — NO Purchase Price or Profit) */}
+              <div className={posCart.length > 0 ? 'lg:col-span-5 space-y-3.5' : 'lg:col-span-12 max-w-xl mx-auto w-full space-y-3.5'}>
                 <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 p-3.5 space-y-2">
                   <p className="text-xs font-extrabold text-slate-700 dark:text-slate-200">
                     কাস্টমার তথ্য
@@ -628,14 +619,28 @@ export function CartDrawerModal() {
 
                 {/* Totals */}
                 <div className="rounded-2xl bg-gradient-to-br from-blue-50 to-indigo-50/70 dark:from-slate-800/80 dark:to-slate-800/50 border border-blue-200/70 dark:border-slate-700 p-3.5 space-y-1 font-mono text-xs tabular-nums">
-                  <div className="flex justify-between">
-                    <span className="font-sans text-slate-500">পণ্যের মোট</span>
-                    <span>{formatBDT(totals.grossSubtotal)}</span>
-                  </div>
-                  {totals.itemDiscountTotal > 0 && (
+                  {totals.hasProducts && (
+                    <div className="flex justify-between">
+                      <span className="font-sans text-slate-500">পণ্যের মোট</span>
+                      <span>{formatBDT(totals.grossSubtotal)}</span>
+                    </div>
+                  )}
+                  {totals.hasProducts && totals.itemDiscountTotal > 0 && (
                     <div className="flex justify-between text-rose-600">
                       <span className="font-sans">আইটেম ডিসকাউন্ট</span>
                       <span>-{formatBDT(totals.itemDiscountTotal)}</span>
+                    </div>
+                  )}
+                  {totals.svcCharge > 0 && (
+                    <div className="flex justify-between">
+                      <span className="font-sans text-slate-500">সার্ভিস চার্জ</span>
+                      <span>{formatBDT(totals.svcCharge)}</span>
+                    </div>
+                  )}
+                  {totals.addCharge > 0 && (
+                    <div className="flex justify-between">
+                      <span className="font-sans text-slate-500">অতিরিক্ত চার্জ</span>
+                      <span>{formatBDT(totals.addCharge)}</span>
                     </div>
                   )}
                   {totals.discountAmount > 0 && (
@@ -644,7 +649,7 @@ export function CartDrawerModal() {
                       <span>-{formatBDT(totals.discountAmount)}</span>
                     </div>
                   )}
-                  <div className="flex justify-between text-base font-extrabold pt-1.5 border-t border-blue-200/80 dark:border-slate-700 text-slate-900 dark:text-white">
+                  <div className={`flex justify-between text-base font-extrabold text-slate-900 dark:text-white ${totals.hasProducts || totals.svcCharge > 0 || totals.addCharge > 0 || totals.discountAmount > 0 ? 'pt-1.5 border-t border-blue-200/80 dark:border-slate-700' : ''}`}>
                     <span className="font-sans">সর্বমোট বিল</span>
                     <span className="text-blue-700 dark:text-blue-400">
                       {formatBDT(totals.grandTotal)}
@@ -662,18 +667,19 @@ export function CartDrawerModal() {
 
                 <button
                   type="button"
-                  disabled={submitting || posCart.length === 0 || !permissions.manageSales}
+                  disabled={submitting || !permissions.manageSales || (posCart.length === 0 && totals.grandTotal <= 0)}
                   onClick={handleCheckout}
                   className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-emerald-600 via-teal-600 to-blue-600 hover:from-emerald-700 hover:via-teal-700 hover:to-blue-700 text-white font-extrabold text-sm shadow-lg shadow-emerald-600/20 cursor-pointer disabled:opacity-50 inline-flex items-center justify-center gap-2"
                 >
                   <Check className="w-5 h-5" />
                   {submitting
                     ? 'সম্পন্ন হচ্ছে...'
-                    : `ক্রয় / বিক্রয় সম্পন্ন করুন (${formatBDT(totals.grandTotal)})`}
+                    : totals.hasProducts
+                    ? `ক্রয় / বিক্রয় সম্পন্ন করুন (${formatBDT(totals.grandTotal)})`
+                    : `বিল সম্পন্ন করুন (${formatBDT(totals.grandTotal)})`}
                 </button>
               </div>
-            </div>
-          )}
+          </div>
         </div>
       </div>
 
