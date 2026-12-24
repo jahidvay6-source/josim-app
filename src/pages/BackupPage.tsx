@@ -1,11 +1,10 @@
 import React, { useState } from 'react';
 import JSZip from 'jszip';
 import * as XLSX from 'xlsx';
-import { Download, Upload, FileSpreadsheet, FileJson, Archive, FileCode2, Lock, CheckCircle2 } from 'lucide-react';
+import { Download, Upload, FileSpreadsheet, FileJson, Archive, Lock, CheckCircle2 } from 'lucide-react';
 import { useAMGMS } from '../context/AMGMSContext';
 import { useToast } from '../context/ToastContext';
 import { formatDisplayDateTime, nowISO, todayISO, triggerBlobDownload } from '../lib/utils';
-import { downloadStandaloneHtmlApp } from '../lib/exportStandaloneHtml';
 
 export function BackupPage() {
   const { permissions, settings, saveSettings, getAllBackupData, restoreBackupData, logAudit } = useAMGMS();
@@ -87,20 +86,6 @@ export function BackupPage() {
     XLSX.writeFile(wb, `AMGMS_Full_Workbook_${todayISO()}.xlsx`);
     await saveSettings({ lastBackupAt: nowISO() });
     toast('Excel ওয়ার্কবুক ডাউনলোড হয়েছে।', 'success');
-  };
-
-  const handleDownloadHtml = async () => {
-    if (__STANDALONE_HTML__) return;
-    setBusy(true);
-    try {
-      const res = await downloadStandaloneHtmlApp();
-      await logAudit('export_html', 'system', `Downloaded fresh standalone HTML (${res.sizeMB} MB)`);
-      toast(`সম্পূর্ণ HTML সফটওয়্যার ডাউনলোড হয়েছে (${res.sizeMB} MB)।`, 'success');
-    } catch (err) {
-      toast(err instanceof Error ? err.message : 'HTML ফাইল ডাউনলোড করা যায়নি।', 'error');
-    } finally {
-      setBusy(false);
-    }
   };
 
   const handlePickRestoreFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -195,32 +180,6 @@ export function BackupPage() {
           </button>
         </div>
       </div>
-
-      {/* Standalone HTML Software Export (Excluded automatically from downloaded HTML/APK) */}
-      {!__STANDALONE_HTML__ && (
-        <div className="rounded-2xl border border-indigo-200 dark:border-indigo-900/60 bg-gradient-to-r from-indigo-600 via-violet-600 to-purple-600 p-5 sm:p-6 text-white shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-start gap-3.5">
-            <div className="w-12 h-12 rounded-2xl bg-white/20 backdrop-blur-md border border-white/25 flex items-center justify-center shrink-0">
-              <FileCode2 className="w-6 h-6" />
-            </div>
-            <div>
-              <h2 className="text-base sm:text-lg font-extrabold">সম্পূর্ণ নতুন HTML সফটওয়্যার ডাউনলোড (Google লগইন সহ)</h2>
-              <p className="text-xs text-indigo-100 mt-1 leading-relaxed max-w-2xl">
-                কোনো বর্তমান ডাটা ছাড়াই সম্পূর্ণ নতুন অবস্থায়, সব পিকচার, সব ফিচার, Google কানেকশন এবং অনলাইন/অফলাইন সাপোর্ট সহ একক .html ফাইল ডাউনলোড হবে। ডাউনলোড করা ফাইল বা APK-এর ভেতরে এই HTML ডাউনলোড অপশন থাকবে না।
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={handleDownloadHtml}
-            className="shrink-0 inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-white hover:bg-indigo-50 text-indigo-700 text-sm font-extrabold shadow-md cursor-pointer disabled:opacity-60"
-          >
-            <Download className="w-4 h-4" />
-            {busy ? 'তৈরি হচ্ছে...' : 'সম্পূর্ণ HTML ডাউনলোড'}
-          </button>
-        </div>
-      )}
 
       {/* Restore Section */}
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
