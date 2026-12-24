@@ -88,6 +88,113 @@
   }
 }
 
+/* Native-feeling Page Transition Animations */
+@keyframes pageSlideNext {
+  0% {
+    opacity: 0;
+    transform: translate3d(24px, 6px, 0) scale(0.99);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes pageSlidePrev {
+  0% {
+    opacity: 0;
+    transform: translate3d(-24px, 6px, 0) scale(0.99);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes pageFadeUp {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes pageTitleEnter {
+  0% {
+    opacity: 0;
+    transform: translate3d(10px, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes pageProgressSweep {
+  0% {
+    transform: scaleX(0);
+    opacity: 1;
+  }
+  65% {
+    transform: scaleX(0.92);
+    opacity: 1;
+  }
+  100% {
+    transform: scaleX(1);
+    opacity: 0;
+  }
+}
+
+@keyframes drawerSlideIn {
+  0% {
+    transform: translate3d(-100%, 0, 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes backdropFadeIn {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+.page-slide-next {
+  animation: pageSlideNext 320ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.page-slide-prev {
+  animation: pageSlidePrev 320ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.page-fade-up {
+  animation: pageFadeUp 280ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.page-title-enter {
+  animation: pageTitleEnter 260ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.page-progress-bar {
+  transform-origin: left center;
+  animation: pageProgressSweep 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.drawer-slide-in {
+  animation: drawerSlideIn 260ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.backdrop-fade-in {
+  animation: backdropFadeIn 220ms ease-out backwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
@@ -95,3 +202,4 @@
     transition-duration: 0.01ms !important;
   }
 }
+

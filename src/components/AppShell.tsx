@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   LayoutDashboard,
   ShoppingCart,
@@ -59,6 +59,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   } = useAMGMS();
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [transitionKey, setTransitionKey] = useState(0);
 
   useEffect(() => {
     registerBackInterceptor(() => {
@@ -93,6 +94,28 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     { id: 'admin', icon: ShieldCheck, visible: permissions.manageAdmin },
   ];
   const navItems: NavEntry[] = allNavItems.filter((i) => i.visible);
+
+  const prevPageRef = useRef<AppPage>(activePage);
+  const directionRef = useRef<'initial' | 'next' | 'prev'>('initial');
+  if (prevPageRef.current !== activePage) {
+    const prevIdx = allNavItems.findIndex((i) => i.id === prevPageRef.current);
+    const nextIdx = allNavItems.findIndex((i) => i.id === activePage);
+    directionRef.current = prevIdx !== -1 && nextIdx !== -1 && nextIdx < prevIdx ? 'prev' : 'next';
+  }
+
+  useEffect(() => {
+    if (prevPageRef.current === activePage) return;
+    prevPageRef.current = activePage;
+    setTransitionKey((k) => k + 1);
+    window.scrollTo({ top: 0 });
+  }, [activePage]);
+
+  const pageAnimClass =
+    directionRef.current === 'next'
+      ? 'page-slide-next'
+      : directionRef.current === 'prev'
+        ? 'page-slide-prev'
+        : 'page-fade-up';
 
   const logoSrc = safeImageSrc(settings.garageLogo) || GENERATED_ASSETS.logoEmblem;
 
@@ -185,8 +208,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* Mobile Drawer */}
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-[9960] lg:hidden flex">
-          <div className="fixed inset-0 bg-slate-950/60" onClick={() => setMobileMenuOpen(false)} />
-          <aside className="relative z-10 w-72 max-w-[82vw] bg-white dark:bg-slate-900 h-full flex flex-col shadow-2xl">
+          <div className="backdrop-fade-in fixed inset-0 bg-slate-950/60" onClick={() => setMobileMenuOpen(false)} />
+          <aside className="drawer-slide-in relative z-10 w-72 max-w-[82vw] bg-white dark:bg-slate-900 h-full flex flex-col shadow-2xl">
             <div className="h-16 px-4 flex items-center justify-between border-b border-slate-200 dark:border-slate-800">
               <div className="flex items-center gap-2.5 min-w-0">
                 <img src={logoSrc} alt={settings.garageName} className="w-9 h-9 rounded-xl bg-black object-contain border border-slate-200 dark:border-slate-700 shrink-0" />
@@ -256,7 +279,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             >
               <Menu className="w-5 h-5" />
             </button>
-            <span className="text-sm font-bold text-slate-900 dark:text-white truncate">
+            <span
+              key={`title-${activePage}`}
+              className="page-title-enter text-sm font-bold text-slate-900 dark:text-white truncate"
+            >
               {NAV_LABELS[activePage][lang]}
             </span>
           </div>
@@ -275,6 +301,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               )}
             </button>
           </div>
+          {transitionKey > 0 && (
+            <span
+              key={`bar-${transitionKey}`}
+              aria-hidden="true"
+              className="page-progress-bar pointer-events-none absolute left-0 right-0 bottom-0 h-[2.5px] bg-gradient-to-r from-blue-600 via-indigo-500 to-cyan-400"
+            />
+          )}
         </header>
 
         {/* Preview Role Notice */}
@@ -290,8 +323,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         )}
 
         {/* Viewport */}
-        <main className="flex-1 p-4 sm:p-6 pb-24 lg:pb-8 max-w-[1600px] w-full mx-auto">
-          {children}
+        <main className="flex-1 p-4 sm:p-6 pb-24 lg:pb-8 max-w-[1600px] w-full mx-auto overflow-x-clip">
+          <div key={activePage} className={pageAnimClass}>
+            {children}
+          </div>
         </main>
       </div>
 
