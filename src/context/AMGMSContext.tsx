@@ -154,6 +154,7 @@ export interface AMGMSContextValue {
   permissions: RolePermissions;
   isRealAdmin: boolean;
   loginError: string | null;
+  unauthorizedDomainHost: string | null;
   loginLoading: boolean;
   handleLogin: () => Promise<void>;
   handleLogout: () => Promise<void>;
@@ -311,12 +312,23 @@ const AMGMSContext = createContext<AMGMSContextValue | null>(null);
 export function AMGMSProvider({ children }: { children: React.ReactNode }) {
   const { toast } = useToast();
 
+  const initialSessionRef = useRef<CachedVerifiedSession | null | undefined>(undefined);
+  if (initialSessionRef.current === undefined) {
+    const cached = loadVerifiedSession();
+    initialSessionRef.current = cached;
+    if (cached) {
+      setActiveWorkspacePrefix(cached.workspacePrefix);
+    }
+  }
+  const initialSession = initialSessionRef.current;
+
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
-  const [authReady, setAuthReady] = useState(false);
-  const [userAccount, setUserAccount] = useState<UserAccount | null>(null);
+  const [authReady, setAuthReady] = useState<boolean>(() => Boolean(initialSession));
+  const [userAccount, setUserAccount] = useState<UserAccount | null>(() => initialSession?.account || null);
   const [pendingAccessEmail, setPendingAccessEmail] = useState<string | null>(null);
   const [previewRole, setPreviewRole] = useState<UserRole | null>(null);
   const [loginError, setLoginError] = useState<string | null>(null);
+  const [unauthorizedDomainHost, setUnauthorizedDomainHost] = useState<string | null>(null);
   const [loginLoading, setLoginLoading] = useState(false);
 
   const [activePage, setActivePageState] = useState<AppPage>('dashboard');
@@ -588,11 +600,10 @@ export function AMGMSProvider({ children }: { children: React.ReactNode }) {
     };
 
     // Always attach onAuthStateChanged so signInWithCredential from the external browser handoff immediately activates the session.
-    // The 2.5s safetyTimer guarantees startup never hangs offline; if offline with a previously verified session, restore it seamlessly.
+    // Returning logged-in users already open directly into the app from the synchronously hydrated verified session.
+    // On slow networks or offline, never flash LoginScreen when a verified session exists.
     const safetyTimer = window.setTimeout(() => {
-      if (typeof navigator !== 'undefined' && !navigator.onLine) {
-        restoreCachedSessionIfOffline();
-      }
+      restoreCachedSessionIfOffline();
       markReady();
     }, 2500);
 
@@ -604,12 +615,21 @@ export function AMGMSProvider({ children }: { children: React.ReactNode }) {
           window.clearTimeout(safetyTimer);
           setFirebaseUser(fbUser);
           setLoginError(null);
+          setUnauthorizedDomainHost(null);
           setPendingAccessEmail(null);
           setPreviewRole(null);
 
           if (!fbUser || !fbUser.email) {
-            // Never auto-logout while offline if a verified Google session already exists on this device.
-            if (typeof navigator !== 'undefined' && !navigator.onLine && restoreCachedSessionIfOffline()) {
+            // Never bounce back to LoginScreen while offline or when a verified session already exists
+            // on this device — only clear when the user explicitly clicks Sign Out.
+            const hasVerified = Boolean(loadVerifiedSession());
+            if (hasVerified) {
+              if (typeof navigator !== 'undefined' && !navigator.onLine) {
+                restoreCachedSessionIfOffline();
+              } else {
+                // Keep cached session active if Firebase temporarily emitted null during boot/refresh
+                restoreCachedSessionIfOffline();
+              }
               markReady();
               return;
             }
@@ -1687,6 +1707,7 @@ export function AMGMSProvider({ children }: { children: React.ReactNode }) {
     }
     setLoginLoading(true);
     setLoginError(null);
+    setUnauthorizedDomainHost(null);
     try {
       await signInWithGoogle();
     } catch (err) {
@@ -1696,8 +1717,10 @@ export function AMGMSProvider({ children }: { children: React.ReactNode }) {
       } else if (msg.includes('popup-blocked')) {
         setLoginError('ব্রাউজার পপআপ ব্লক করেছে। পপআপ অনুমতি দিয়ে আবার চেষ্টা করুন।');
       } else if (msg.includes('unauthorized-domain')) {
+        const host = typeof window !== 'undefined' ? window.location.hostname : '';
+        setUnauthorizedDomainHost(host || 'this-domain');
         setLoginError(
-          'এই ডোমেইনটি Firebase-এ অনুমোদিত নয়। Firebase Console → Authentication → Authorized domains-এ ডোমেইনটি যোগ করুন।'
+          `এই ডোমেইনটি (${host || 'বর্তমান সাইট'}) Firebase-এ এখনো অনুমোদিত নয়। নিচের বাটন থেকে ডোমেইনটি কপি করে Firebase Console → Authentication → Settings → Authorized domains-এ যোগ করুন।`
         );
       } else if (
         msg.includes('operation-not-supported-in-this-environment') ||
@@ -1723,6 +1746,7 @@ export function AMGMSProvider({ children }: { children: React.ReactNode }) {
     resetWorkspaceMemory();
     setPendingAccessEmail(null);
     setLoginError(null);
+    setUnauthorizedDomainHost(null);
     setUserAccount(null);
     setPreviewRole(null);
     try {
@@ -3835,6 +3859,7 @@ export function AMGMSProvider({ children }: { children: React.ReactNode }) {
     permissions,
     isRealAdmin,
     loginError,
+    unauthorizedDomainHost,
     loginLoading,
     handleLogin,
     handleLogout,

@@ -37,6 +37,7 @@ function MainRouter() {
     userAccount,
     pendingAccessEmail,
     loginError,
+    unauthorizedDomainHost,
     loginLoading,
     handleLogin,
     handleLogout,
@@ -59,6 +60,7 @@ function MainRouter() {
       <LoginScreen
         loading={loginLoading}
         error={loginError}
+        unauthorizedDomainHost={unauthorizedDomainHost}
         onLogin={handleLogin}
         theme={theme}
         onToggleTheme={toggleTheme}

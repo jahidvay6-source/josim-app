@@ -10,6 +10,8 @@ import {
   ExternalLink,
   RefreshCw,
   Loader2,
+  Copy,
+  Check,
 } from 'lucide-react';
 import { GENERATED_ASSETS, safeImageSrc } from '../lib/utils';
 import { isPopupAuthBlocked } from '../lib/firebase';
@@ -23,6 +25,7 @@ import { PWAInstallButton } from './PWAInstallButton';
 interface LoginScreenProps {
   loading: boolean;
   error: string | null;
+  unauthorizedDomainHost?: string | null;
   onLogin: () => void;
   theme: 'light' | 'dark';
   onToggleTheme: () => void;
@@ -33,6 +36,7 @@ interface LoginScreenProps {
 export function LoginScreen({
   loading,
   error,
+  unauthorizedDomainHost,
   onLogin,
   theme,
   onToggleTheme,
@@ -41,6 +45,28 @@ export function LoginScreen({
 }: LoginScreenProps) {
   const [heroError, setHeroError] = useState(false);
   const [logoError, setLogoError] = useState(false);
+  const [copiedHost, setCopiedHost] = useState(false);
+
+  const handleCopyHost = async (host: string) => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(host);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = host;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      setCopiedHost(true);
+      window.setTimeout(() => setCopiedHost(false), 2000);
+    } catch {
+      /* ignore */
+    }
+  };
 
   // External browser handoff state (strictly real Google Sign-In via phone's built-in Chrome browser)
   const [handoff, setHandoff] = useState<PendingHandoffSession | null>(null);
@@ -238,8 +264,34 @@ export function LoginScreen({
                 </p>
 
                 {error && (
-                  <div className="mt-4 rounded-xl border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/50 px-4 py-3 text-sm text-rose-700 dark:text-rose-300">
-                    {error}
+                  <div className="mt-4 rounded-xl border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/50 px-4 py-3 text-sm text-rose-700 dark:text-rose-300 space-y-2.5">
+                    <p>{error}</p>
+                    {unauthorizedDomainHost && (
+                      <div className="pt-2 border-t border-rose-200/70 dark:border-rose-900/70 space-y-2">
+                        <div className="flex items-center gap-2">
+                          <code className="flex-1 min-w-0 truncate rounded-lg bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-800 px-2.5 py-1.5 text-xs font-mono font-bold text-slate-900 dark:text-white">
+                            {unauthorizedDomainHost}
+                          </code>
+                          <button
+                            type="button"
+                            onClick={() => handleCopyHost(unauthorizedDomainHost)}
+                            className="shrink-0 inline-flex items-center gap-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white px-3 py-1.5 text-xs font-bold cursor-pointer"
+                          >
+                            {copiedHost ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                            <span>{copiedHost ? 'কপি হয়েছে' : 'কপি করুন'}</span>
+                          </button>
+                        </div>
+                        <a
+                          href="https://console.firebase.google.com/project/gen-lang-client-0142808416/authentication/settings"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-rose-300 dark:border-rose-800 bg-white dark:bg-slate-900 hover:bg-rose-100/50 text-rose-700 dark:text-rose-300 px-3 py-2 text-xs font-bold"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                          <span>Firebase Authorized Domains খুলুন</span>
+                        </a>
+                      </div>
+                    )}
                   </div>
                 )}
 
